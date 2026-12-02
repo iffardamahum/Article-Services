@@ -1,0 +1,17 @@
+# Docker Compose = "resep" untuk menjalankan service pendukung.
+# Di sini cuma PostgreSQL, jadi lu nggak perlu install Postgres di Windows.
+# Jalankan:  docker compose up -d     Matikan:  docker compose down
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: articles
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
