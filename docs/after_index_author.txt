@@ -1,0 +1,162 @@
+Pager usage is off.
+=== Lingkungan ===
+                                                       version                                                        
+----------------------------------------------------------------------------------------------------------------------
+ PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+(1 row)
+
+ shared_buffers 
+----------------
+ 128MB
+(1 row)
+
+ work_mem 
+----------
+ 4MB
+(1 row)
+
+ max_parallel_workers_per_gather 
+---------------------------------
+ 2
+(1 row)
+
+ articles | authors 
+----------+---------
+  1000000 |   20000
+(1 row)
+
+ tablename |          indexname          
+-----------+-----------------------------
+ articles  | articles_pkey
+ articles  | idx_articles_author_created
+ articles  | idx_articles_created_at
+ authors   | authors_pkey
+ authors   | idx_authors_name
+(5 rows)
+
+Nama long tail: 'Sarah Simanjuntak'
+ authors_with_that_name 
+------------------------
+                     20
+(1 row)
+
+
+=== Kasus 1: list tanpa filter ===
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.72..4.44 rows=21 width=385) (actual time=0.331..1.084 rows=21 loops=1)
+   Buffers: shared hit=59
+   ->  Nested Loop  (cost=0.72..177079.85 rows=1000000 width=385) (actual time=0.329..1.078 rows=21 loops=1)
+         Buffers: shared hit=59
+         ->  Index Scan using idx_articles_created_at on articles a  (cost=0.42..147156.92 rows=1000000 width=372) (actual time=0.134..0.198 rows=21 loops=1)
+               Buffers: shared hit=5
+         ->  Memoize  (cost=0.30..0.32 rows=1 width=21) (actual time=0.041..0.041 rows=1 loops=21)
+               Cache Key: a.author_id
+               Cache Mode: logical
+               Hits: 3  Misses: 18  Evictions: 0  Overflows: 0  Memory Usage: 3kB
+               Buffers: shared hit=54
+               ->  Index Scan using authors_pkey on authors au  (cost=0.29..0.31 rows=1 width=21) (actual time=0.046..0.046 rows=1 loops=18)
+                     Index Cond: (id = a.author_id)
+                     Buffers: shared hit=54
+ Planning:
+   Buffers: shared hit=88
+ Planning Time: 1.287 ms
+ Execution Time: 2.937 ms
+(18 rows)
+
+
+=== Kasus 2: author besar (syndication, 30% artikel) ===
+                                                                           QUERY PLAN                                                                           
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=3042.07..3042.12 rows=21 width=385) (actual time=12279.140..12279.147 rows=21 loops=1)
+   Buffers: shared hit=208 read=51722
+   ->  Sort  (cost=3042.07..3043.57 rows=600 width=385) (actual time=12279.139..12279.143 rows=21 loops=1)
+         Sort Key: a.created_at DESC, a.id DESC
+         Sort Method: top-N heapsort  Memory: 48kB
+         Buffers: shared hit=208 read=51722
+         ->  Nested Loop  (cost=5.19..3025.89 rows=600 width=385) (actual time=139.998..12036.039 rows=299933 loops=1)
+               Buffers: shared hit=202 read=51722
+               ->  Index Scan using idx_authors_name on authors au  (cost=0.29..52.50 rows=12 width=21) (actual time=0.149..0.154 rows=1 loops=1)
+                     Index Cond: (name = 'Kantor Berita Sindikasi'::text)
+                     Buffers: shared hit=2 read=1
+               ->  Bitmap Heap Scan on articles a  (cost=4.91..247.16 rows=62 width=372) (actual time=139.840..11903.441 rows=299933 loops=1)
+                     Recheck Cond: (author_id = au.id)
+                     Heap Blocks: exact=50441
+                     Buffers: shared hit=200 read=51721
+                     ->  Bitmap Index Scan on idx_articles_author_created  (cost=0.00..4.89 rows=62 width=0) (actual time=127.801..127.801 rows=299933 loops=1)
+                           Index Cond: (author_id = au.id)
+                           Buffers: shared hit=3 read=1477
+ Planning:
+   Buffers: shared hit=14
+ Planning Time: 0.268 ms
+ Execution Time: 12279.899 ms
+(22 rows)
+
+
+=== Kasus 3: author long tail ===
+                                                                            QUERY PLAN                                                                            
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.72..3720.23 rows=21 width=385) (actual time=43.108..82.371 rows=21 loops=1)
+   Buffers: shared hit=34966 read=284
+   ->  Nested Loop  (cost=0.72..177120.18 rows=1000 width=385) (actual time=43.106..82.363 rows=21 loops=1)
+         Buffers: shared hit=34966 read=284
+         ->  Index Scan using idx_articles_created_at on articles a  (cost=0.42..147156.92 rows=1000000 width=372) (actual time=0.438..14.928 rows=25780 loops=1)
+               Buffers: shared hit=1625 read=103
+         ->  Memoize  (cost=0.30..0.32 rows=1 width=21) (actual time=0.002..0.002 rows=0 loops=25780)
+               Cache Key: a.author_id
+               Cache Mode: logical
+               Hits: 14606  Misses: 11174  Evictions: 0  Overflows: 0  Memory Usage: 787kB
+               Buffers: shared hit=33341 read=181
+               ->  Index Scan using authors_pkey on authors au  (cost=0.29..0.31 rows=1 width=21) (actual time=0.005..0.005 rows=0 loops=11174)
+                     Index Cond: (id = a.author_id)
+                     Filter: (name = 'Sarah Simanjuntak'::text)
+                     Rows Removed by Filter: 1
+                     Buffers: shared hit=33341 read=181
+ Planning:
+   Buffers: shared hit=3 read=11
+ Planning Time: 1.619 ms
+ Execution Time: 82.836 ms
+(20 rows)
+
+
+=== Kasus 4: keyword search, kata langka (neutrino) ===
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.71..1709.80 rows=21 width=385) (actual time=27.575..950.985 rows=21 loops=1)
+   Buffers: shared hit=1495
+   ->  Nested Loop  (cost=0.71..406925.92 rows=5000 width=385) (actual time=27.573..950.970 rows=21 loops=1)
+         Buffers: shared hit=1495
+         ->  Index Scan using idx_articles_created_at on articles a  (cost=0.42..404656.92 rows=5000 width=372) (actual time=27.560..950.714 rows=21 loops=1)
+               Filter: (to_tsvector('simple'::regconfig, ((title || ' '::text) || body)) @@ '''neutrino'''::tsquery)
+               Rows Removed by Filter: 21202
+               Buffers: shared hit=1432
+         ->  Index Scan using authors_pkey on authors au  (cost=0.29..0.45 rows=1 width=21) (actual time=0.008..0.008 rows=1 loops=21)
+               Index Cond: (id = a.author_id)
+               Buffers: shared hit=63
+ Planning:
+   Buffers: shared hit=15 read=15
+ Planning Time: 6.609 ms
+ Execution Time: 951.022 ms
+(15 rows)
+
+
+=== Kasus 4b: keyword search, kata umum (government) ===
+                                                                        QUERY PLAN                                                                         
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.71..1709.80 rows=21 width=385) (actual time=0.122..4.744 rows=21 loops=1)
+   Buffers: shared hit=73
+   ->  Nested Loop  (cost=0.71..406925.92 rows=5000 width=385) (actual time=0.121..4.740 rows=21 loops=1)
+         Buffers: shared hit=73
+         ->  Index Scan using idx_articles_created_at on articles a  (cost=0.42..404656.92 rows=5000 width=372) (actual time=0.116..4.656 rows=21 loops=1)
+               Filter: (to_tsvector('simple'::regconfig, ((title || ' '::text) || body)) @@ '''government'''::tsquery)
+               Rows Removed by Filter: 83
+               Buffers: shared hit=10
+         ->  Index Scan using authors_pkey on authors au  (cost=0.29..0.45 rows=1 width=21) (actual time=0.003..0.003 rows=1 loops=21)
+               Index Cond: (id = a.author_id)
+               Buffers: shared hit=63
+ Planning:
+   Buffers: shared hit=14
+ Planning Time: 0.466 ms
+ Execution Time: 4.768 ms
+(15 rows)
+
