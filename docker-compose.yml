@@ -1,6 +1,3 @@
-# Docker Compose = "resep" untuk menjalankan service pendukung.
-# Di sini cuma PostgreSQL, jadi lu nggak perlu install Postgres di Windows.
-# Jalankan:  docker compose up -d     Matikan:  docker compose down
 services:
   db:
     image: postgres:16

@@ -1,4 +1,4 @@
-// Package httpapi berisi handler HTTP. Setara controller di Rails.
+// Http handler
 package httpapi
 
 import (
@@ -15,8 +15,6 @@ type Handler struct {
 	store article.Store
 }
 
-// New membuat router. Setara config/routes.rb. Sejak Go 1.22, pola
-// "METHOD /path" langsung didukung net/http tanpa library tambahan.
 func New(store article.Store) http.Handler {
 	h := &Handler{store: store}
 	mux := http.NewServeMux()
@@ -80,7 +78,6 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		cur = c
 	}
 
-	// Minta limit+1 baris: kalau ada sisa, berarti masih ada halaman berikutnya.
 	items, err := h.store.List(r.Context(), article.ListParams{
 		Query:  q.Get("query"),
 		Author: q.Get("author"),
