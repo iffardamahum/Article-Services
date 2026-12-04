@@ -31,7 +31,7 @@ go mod tidy
 ### Step 3: Seed Test Data & Apply Indexes (For Benchmarking)
 Apply the SQL scripts located in `scripts/`:
 
-l. Seed 1.000.0000 Articles
+l. Seed 1.000.000 Articles
 ```bash
 docker compose cp scripts/seed.sql db:/tmp/seed.sql
 docker compose exec db psql -U app -d articles -f /tmp/seed.sql
